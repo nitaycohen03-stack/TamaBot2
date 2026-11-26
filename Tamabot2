@@ -1,0 +1,157 @@
+import discord
+from discord import app_commands
+from discord.ext import commands
+import sqlite3
+import os
+from datetime import datetime, timezone
+
+TOKEN = os.environ.get("DISCORD_TOKEN")
+OWNER_ID = 1481447030856355901
+
+db = sqlite3.connect("animals.db")
+cursor = db.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS users (
+id INTEGER PRIMARY KEY,
+coins INTEGER DEFAULT 100,
+last_daily TEXT
+)
+""")
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS pets (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+owner INTEGER,
+name TEXT,
+rarity TEXT
+)
+""")
+db.commit()
+
+intents = discord.Intents.default()
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+@bot.event
+async def on_ready():
+await bot.tree.sync()
+print(f"My Animal מחובר בתור {bot.user}")
+
+def register_user(user_id):
+cursor.execute(
+"INSERT OR IGNORE INTO users (id, coins) VALUES (?, 100)",
+(user_id,)
+)
+db.commit()
+
+@bot.tree.command(name="start", description="מתחילים לשחק ב-My Animal")
+@app_commands.choices(animal=[
+app_commands.Choice(name="כלב", value="כלב"),
+app_commands.Choice(name="חתול", value="חתול"),
+app_commands.Choice(name="ארנב", value="ארנב"),
+app_commands.Choice(name="צב", value="צב")
+])
+async def start(interaction: discord.Interaction, animal: app_commands.Choice[str]):
+register_user(interaction.user.id)
+
+cursor.execute(  
+    "SELECT * FROM pets WHERE owner = ?",  
+    (interaction.user.id,)  
+)  
+if cursor.fetchone():  
+    await interaction.response.send_message(  
+        "כבר התחלת לשחק! השתמש ב-/pets",  
+        ephemeral=True  
+    )  
+    return  
+
+cursor.execute(  
+    "INSERT INTO pets (owner, name, rarity) VALUES (?, ?, ?)",  
+    (interaction.user.id, animal.value, "רגיל")  
+)  
+db.commit()  
+
+await interaction.response.send_message(  
+    f"🎉 ברוכים הבאים ל-My Animal!\n"  
+    f"קיבלתם 100 מטבעות Tama וחיה ראשונה: {animal.value} 🐾"  
+)
+
+@bot.tree.command(name="balance", description="בדיקת המטבעות שלך")
+async def balance(interaction: discord.Interaction):
+register_user(interaction.user.id)
+cursor.execute("SELECT coins FROM users WHERE id = ?",
+(interaction.user.id,))
+coins = cursor.fetchone()[0]
+
+await interaction.response.send_message(  
+    f"🪙 יש לך {coins} מטבעות Tama",  
+    ephemeral=True  
+)
+
+@bot.tree.command(name="pets", description="הצגת החיות שלך")
+async def pets(interaction: discord.Interaction):
+cursor.execute(
+"SELECT name, rarity FROM pets WHERE owner = ?",
+(interaction.user.id,)
+)
+animals = cursor.fetchall()
+
+if not animals:  
+    await interaction.response.send_message(  
+        "אין לך עדיין חיות. השתמש ב-/start",  
+        ephemeral=True  
+    )  
+    return  
+
+result = "\n".join(  
+    f"🐾 {name} — {rarity}" for name, rarity in animals  
+)  
+await interaction.response.send_message(result, ephemeral=True)
+
+@bot.tree.command(name="daily", description="קבלת פרס יומי")
+async def daily(interaction: discord.Interaction):
+register_user(interaction.user.id)
+today = datetime.now(timezone.utc).date().isoformat()
+
+cursor.execute(  
+    "SELECT last_daily FROM users WHERE id = ?",  
+    (interaction.user.id,)  
+)  
+last = cursor.fetchone()[0]  
+
+if last == today:  
+    await interaction.response.send_message(  
+        "כבר אספת את הפרס היומי שלך!",  
+        ephemeral=True  
+    )  
+    return  
+
+cursor.execute(  
+    "UPDATE users SET coins = coins + 25, last_daily = ? WHERE id = ?",  
+    (today, interaction.user.id)  
+)  
+db.commit()  
+
+await interaction.response.send_message(  
+    "🎁 קיבלת 25 מטבעות Tama!"  
+)
+
+@bot.tree.command(name="owner-check", description="בדיקת בעלים")
+async def owner_check(interaction: discord.Interaction):
+if interaction.user.id != OWNER_ID:
+await interaction.response.send_message(
+"אין לך הרשאה.",
+ephemeral=True
+)
+return
+
+await interaction.response.send_message(  
+    "👑 זוהית כבעלים הראשי של My Animal!"  
+)
+
+if not TOKEN:
+raise RuntimeError("חסר DISCORD_TOKEN ב-Secrets")
+
+bot.run(TOKEN)
+
+זה הקוד אין לי קובץ
